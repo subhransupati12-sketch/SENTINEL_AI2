@@ -1,0 +1,91 @@
+services:
+  platform-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: multiagent
+      POSTGRES_USER: platform_app
+      POSTGRES_PASSWORD: ${PLATFORM_DB_PASSWORD:?Set PLATFORM_DB_PASSWORD in .env}
+    volumes:
+      - platform_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U platform_app -d multiagent"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  monitored-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: monitor_admin
+      POSTGRES_PASSWORD: ${MONITOR_ADMIN_PASSWORD:?Set MONITOR_ADMIN_PASSWORD in .env}
+      MONITOR_DB_PASSWORD: ${MONITOR_DB_PASSWORD:?Set MONITOR_DB_PASSWORD in .env}
+    volumes:
+      - monitored_data:/var/lib/postgresql/data
+      - ./deploy/postgres/monitor-role.sh:/docker-entrypoint-initdb.d/10-monitor-role.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U monitor_admin -d postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: .
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      API_KEY: ${API_KEY:?Set API_KEY in .env}
+      DATABASE_URL: postgresql+psycopg://platform_app:${PLATFORM_DB_PASSWORD}@platform-db:5432/multiagent
+      MONITORED_DATABASE_URL: postgresql+psycopg://monitor:${MONITOR_DB_PASSWORD}@monitored-db:5432/sample_app
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
+      AZURE_LOG_ANALYTICS_WORKSPACE_ID: ${AZURE_LOG_ANALYTICS_WORKSPACE_ID:-}
+      AZURE_MONITOR_TOKEN: ${AZURE_MONITOR_TOKEN:-}
+      AZURE_MONITOR_QUERY: ${AZURE_MONITOR_QUERY:-search * | take 500}
+      PROMETHEUS_URL: http://prometheus:9090
+      LOKI_URL: http://loki:3100
+      LOKI_QUERY: '{job=~".+"}'
+      DEPLOYMENT_EVENTS_URL: ${DEPLOYMENT_EVENTS_URL:-}
+      DEPLOYMENT_API_TOKEN: ${DEPLOYMENT_API_TOKEN:-}
+      SERVICE_HEALTH_URLS: ${SERVICE_HEALTH_URLS:-}
+      POLL_HEALTH_SECONDS: ${POLL_HEALTH_SECONDS:-10}
+      POLL_METRICS_SECONDS: ${POLL_METRICS_SECONDS:-30}
+    ports:
+      - "8000:8000"
+    depends_on:
+      platform-db:
+        condition: service_healthy
+      monitored-db:
+        condition: service_healthy
+    command: ["sh", "-c", "alembic -c backend/alembic.ini upgrade head && uvicorn backend.main:app --host 0.0.0.0 --port 8000"]
+
+  prometheus:
+    image: prom/prometheus:latest
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus"]
+    volumes:
+      - ./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090"
+    depends_on:
+      - node-exporter
+
+  node-exporter:
+    image: prom/node-exporter:latest
+    command: ["--path.rootfs=/host"]
+    volumes:
+      - /:/host:ro,rslave
+
+  loki:
+    image: grafana/loki:latest
+    command: ["-config.file=/etc/loki/config.yml"]
+    volumes:
+      - ./deploy/loki.yml:/etc/loki/config.yml:ro
+      - loki_data:/loki
+    ports:
+      - "3100:3100"
+
+volumes:
+  platform_data:
+  monitored_data:
+  prometheus_data:
+  loki_data:

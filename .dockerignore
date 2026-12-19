@@ -1,0 +1,17 @@
+.git
+.github
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+backend/.venv
+backend/venv
+backend/credentials
+Frontend/.env*
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+Frontend/node_modules
+Frontend/dist
+*.log

@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: sentinel-ai
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: API_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: sentinel-ai-db
+          property: connectionString
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.8-flash
+      - key: POLL_HEALTH_SECONDS
+        value: "30"
+      - key: POLL_METRICS_SECONDS
+        value: "60"
+
+databases:
+  - name: sentinel-ai-db
+    databaseName: sentinel_ai
+    user: sentinel_ai
+    plan: free
+    postgresMajorVersion: 17
