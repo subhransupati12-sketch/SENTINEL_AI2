@@ -10,12 +10,21 @@ depends_on = None
 
 
 def upgrade():
+    bind = op.get_bind()
+    inspector = sa.inspect(bind)
+    finding_columns = {column["name"] for column in inspector.get_columns("agent_findings")}
+    report_columns = {column["name"] for column in inspector.get_columns("investigation_reports")}
+
     for column in ("shared_evidence", "cross_agent_observations"):
-        op.add_column("agent_findings", sa.Column(column, sa.JSON(), nullable=False, server_default=sa.text("'[]'")))
-    op.add_column("investigation_reports", sa.Column("incident_summary", sa.Text(), nullable=False, server_default=""))
-    op.add_column("investigation_reports", sa.Column("severity", sa.String(length=16), nullable=False, server_default="LOW"))
+        if column not in finding_columns:
+            op.add_column("agent_findings", sa.Column(column, sa.JSON(), nullable=False, server_default=sa.text("'[]'")))
+    if "incident_summary" not in report_columns:
+        op.add_column("investigation_reports", sa.Column("incident_summary", sa.Text(), nullable=False, server_default=""))
+    if "severity" not in report_columns:
+        op.add_column("investigation_reports", sa.Column("severity", sa.String(length=16), nullable=False, server_default="LOW"))
     for column in ("supporting_evidence", "contributing_factors", "affected_services", "cross_agent_observations", "validation_steps", "rollback_guidance", "remaining_risks"):
-        op.add_column("investigation_reports", sa.Column(column, sa.JSON(), nullable=False, server_default=sa.text("'[]'")))
+        if column not in report_columns:
+            op.add_column("investigation_reports", sa.Column(column, sa.JSON(), nullable=False, server_default=sa.text("'[]'")))
 
 
 def downgrade():
